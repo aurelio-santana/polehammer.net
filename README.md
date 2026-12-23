@@ -1,9 +1,9 @@
 # Running the site locally
-1. Download the latest site zip file, or clone with github
-2. Install NPM and NodeJS. Follow the instructions from the official site: https://docs.npmjs.com/downloading-and-installing-node-js-and-npm
-3. Execute `npm run dev` on the command line, while in the project root directory
-4. You will see a line that reads something like `➜  Local:   http://localhost:3000/`
-5. Copy the URL from your command line and paste it in to your browser.
+
+1. Clone this repository and enter its root directory. Use Git, Node.js 24.18.0 and npm 11.16.0.
+2. Run `npm ci` with lifecycle scripts enabled. npm fetches [chivalry2-weapons 2.0.0-fork.1](https://github.com/aurelio-santana/chivalry2-weapons/tree/3bcd443231c75fb86782e58b4979253d01eb1788) at the pinned commit and runs its prepare script to build the library.
+3. Run `npm run test:weapons` to check the installed revision, catalog, presets and metrics. Run `npm run build` to type-check and bundle the site.
+4. Run `npm run dev` and open the local URL printed by Vite.
 
 Do not host on the public internet this way.
 
@@ -13,7 +13,7 @@ Do not host on the public internet this way.
 * Visualize the damage output changes based on damage type against a given target (**Vanguard/Archer, Footman, Knight**).
 * Break down categories by attack type (**Slash, Overhead, Stab**) and strength (**Light, Heavy**) to see what changes.
 * Share your discoveries with friends by copying and pasting the URL or clicking the Share button.
-* Examine and use the underlying **JSON** data (`/src/weapons`)
+* Examine the installed **JSON** data in `node_modules/chivalry2-weapons/dist/weapons/`.
 * Please submit pull requests for weapon stats that are incorrect as the game is updated or as weapons are added!
 <img width="640" alt="Screen Shot 2022-05-11 at 12 11 49 AM" src="https://user-images.githubusercontent.com/1251092/167790496-d3ca93d4-8e6a-4a89-8374-3d1c5e0ceda9.png">
 
