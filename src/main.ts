@@ -1,7 +1,7 @@
 import { Chart, registerables } from "chart.js";
 import { ALL_WEAPONS, Weapon, weaponByName, weaponById, targetByName, VANGUARD, AVERAGE, ALL_TARGETS} from "chivalry2-weapons";
 import "./style.scss";
-import { deleteChildren, metricColor, weaponColor, weaponDash } from "./ui";
+import { deleteChildren, initColorBlindMode, metricColor, weaponColor, weaponDash } from "./ui";
 import { shuffle } from "./util";
 import { SearchSelector } from "./components/search_selector";
 import CATEGORY_PRESETS from "./components/category_presets";
@@ -18,10 +18,11 @@ import {
   metricRanges,
   MetricRanges,
 } from "./data";
-import { METRICS, METRIC_MAP, Metric } from "./metrics";
+import { abilityLabels, METRICS, METRIC_MAP, Metric } from "./metrics";
 
 Chart.defaults.font.family = "'Lato', sans-serif";
 Chart.register(...registerables); // the auto import stuff was making typescript angry.
+initColorBlindMode();
 
 let selectedTarget = AVERAGE;
 let numberOfTargets = 1;
@@ -63,13 +64,12 @@ let ranges: MetricRanges = new Map()
 
 const table = new Table<WeaponMetric>(
   "#statTable", 
-  x => x.result == undefined ? -1 : x.result,
+  x => x.result,
   (header, cellData) => {
-    cellData = cellData;
-    let range = ranges.get(header)!;
-    let cellContent: string = (cellData.result != undefined && cellData.result != -1) ? Math.round(cellData.result).toString() : "N/A";
-    let cell = document.createElement("td");
-    cell.innerHTML = cellContent;
+    const range = ranges.get(header);
+    const cell = document.createElement("td");
+    cell.textContent = cellData.result === undefined ? "N/A" : Math.round(cellData.result).toString();
+    cell.title = cellData.result === undefined ? "No estimate for this selection" : String(cellData.result);
     cell.className = "border";
     cell.style.backgroundColor = metricColor(cellData.result, range, !cellData.metric.higherIsBetter);
     return cell;
@@ -106,7 +106,7 @@ function redrawBars() {
   categorySelector.selectedItems.forEach((c) => {
     const outer = document.createElement("div");
     outer.className = "col-md-4";
-    outer.id = c + "-bar";
+    outer.id = c.idString + "-bar";
     const elem = document.createElement("canvas");
     outer.appendChild(elem);
     barsElem.appendChild(outer);
@@ -127,6 +127,13 @@ function redraw() {
   stats = generateMetrics(selectedMetricsArray, selectedWeaponsArray, numberOfTargets, horsebackDamageMultiplier, selectedTarget)
   ranges = metricRanges(selectedMetricsArray, ALL_WEAPONS, selectedTarget, numberOfTargets, horsebackDamageMultiplier);
 
+  const hasGaps = [...stats.values()].some(row => [...row.values()].some(entry => entry.result === undefined));
+  const note = document.getElementById("missing-metrics")!;
+  note.hidden = !hasGaps;
+  note.textContent = "N/A and chart gaps mean no estimate is available for this selection."
+    + (numberOfTargets > 1 && selectedMetricsArray.some(m => m.id[0] in abilityLabels && ["d", "sd"].includes(m.id[1]))
+      ? " Select one target to see damage for actions without a multi-target rule." : "");
+
   radar.render(generateNormalizedChartData(ranges, stats, false));
 
   redrawBars();
@@ -139,6 +146,7 @@ function updateUrlParams() {
   const params = new URLSearchParams();
   params.set("target", selectedTarget.characterClass);
   params.set("numberOfTargets", numberOfTargets.toString());
+  params.set("horsebackBonus", Math.round((horsebackDamageMultiplier - 1) * 100).toString());
   params.set("tab", selectedTab);
 
   let sortId = METRICS.find((m) => m.label == table.sortMode?.header)?.idString;
@@ -189,7 +197,7 @@ document.getElementById("share")!.onclick = () => {
 // Use query string to init values if possible
 const params = new URLSearchParams(location.search);
 
-let initialNumTargets = params.get("numberOfTargets") ? Number.parseInt(params.get("numberOfTargets")!) : 1;
+const initialNumTargets = Number.parseInt(params.get("numberOfTargets") ?? "1", 10) || 1;
 
 new InputHandler(
   "#numberOfTargets",
@@ -207,7 +215,7 @@ new InputHandler(
 new InputHandler(
   "#horsebackDamageMultiplier",
   "horsebackDamageMultiplierOutput",
-  0,
+  Number.parseInt(params.get("horsebackBonus") ?? "0", 10) || 0,
   (input: number) => input + "%",
   (input: number, shouldRedraw: boolean) => {
     horsebackDamageMultiplier = 1 + input/100.0;

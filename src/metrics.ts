@@ -1,8 +1,13 @@
-import { ALL_TARGETS, AVERAGE, DamageType, MeleeAttack, SpecialAttack, Swing, Target, Weapon } from "chivalry2-weapons";
+import { ALL_WEAPONS, AVERAGE, attackMetrics, type AttackSelection, type Swing, type Target, type Weapon } from "chivalry2-weapons";
 
 type GenerateMetricValue = (w: Weapon, t: Target, numTargets: number, horsebackDamageMult: number) => number | undefined;
 
 export type Range = { min: number; max: number; };
+
+// Negative markers remain in the source profiles, outside the comparison scale.
+function available(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value >= 0;
+}
 
 export class Metric {
   id: string[];
@@ -15,25 +20,17 @@ export class Metric {
     this.id = id;
     this.label = label;
     this.higherIsBetter = higherIsBetter;
-    this.generate = generate;
+    this.generate = (...args) => {
+      const value = generate(...args);
+      return available(value) ? value : undefined;
+    };
 
     this.idString = id.join("");
   }
 
-  getMinMax(weapons: Weapon[], t: Target, numTargets: number, horsebackDamageMult: number): Range {
-    let values = 
-      weapons
-        .map(w => this.generate(w, t, numTargets, horsebackDamageMult))
-        .map(v => v == undefined ? -1 : v)
-        .filter(v => v > 0) // ignore -1 and 0 values when making a min/max
-        
-    let min = Math.min(...values);
-    let max = Math.max(...values);
-    return {min: min, max: max};
-  }
-
-  mapGenerate(f: (original: number | undefined) => number | undefined): Metric {
-    return new Metric(this.id, this.label, this.higherIsBetter, (w, t, numTargets, horsebackDamageMult) => f(this.generate(w, t, numTargets, horsebackDamageMult)));
+  getMinMax(weapons: Weapon[], t: Target, numTargets: number, horsebackDamageMult: number): Range | undefined {
+    const values = weapons.map(w => this.generate(w, t, numTargets, horsebackDamageMult)).filter(available);
+    return values.length ? { min: Math.min(...values), max: Math.max(...values) } : undefined;
   }
 }
 
@@ -42,70 +39,27 @@ function averageMetric(id: string[], label: string, metrics: Metric[]): Metric {
   const validMetrics = metrics.filter(m => m.id.slice(-idSuffix.length).join(".") == idSuffix.join("."));
 
   return new Metric(
-    id, 
+    id,
     label,
     validMetrics.every(m => m.higherIsBetter),
     (w, t, numTargets, horsebackDamageMult) => {
-      let sum = validMetrics.reduce((acc, m) => {
-        let result = m.generate(w, t, numTargets, horsebackDamageMult)
-        if (result == undefined) {
-          return acc;
-        }
-
-        return acc + result;
-      }, 0);
-      return sum / validMetrics.length;
+      const values = validMetrics.map(m => m.generate(w, t, numTargets, horsebackDamageMult)).filter(available);
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
     }
-  )
-
+  );
 }
 
-function generateCommonMetricsForAttack(id: string[], label: string, cleave: (w: Weapon) => boolean, getAttack: (w: Weapon) => MeleeAttack | SpecialAttack | undefined): Metric[] {
-  function calcDamage(w: Weapon, target: Target, numTargets: number, horsebackDamageMult: number): number | undefined {
-    let attack = getAttack(w);
-    if(label.indexOf("Leaping Strike") != -1) {
-      console.log(w);
-    }
-    if(attack == undefined) return undefined;
-
-    let damageTypeMultiplier = target.damageMultiplier(attack.damageTypeOverride || w.damageType);
-    let cleaveMultiplier = cleave(w) ? numTargets : 1;
-    return attack.damage * damageTypeMultiplier * cleaveMultiplier * horsebackDamageMult;
-  }
-  
-  function calcHitsToKill(w: Weapon, target: Target, numTargets: number, horsebackDamageMult: number): number | undefined {
-    if(target == AVERAGE) {
-      let nonAverageTargets = ALL_TARGETS.filter(t => t != AVERAGE);
-      let hitsToKillSum = nonAverageTargets.reduce((acc, t) => {
-        let hitsToKill = calcHitsToKill(w, t, numTargets, horsebackDamageMult);
-        if(hitsToKill == undefined) {
-          return acc;
-        } 
-        
-        return acc + hitsToKill;
-      }, 0);
-      return Math.ceil(hitsToKillSum / nonAverageTargets.length);
-    } 
-
-    let attack = getAttack(w);
-    if(attack == undefined) return undefined;
-
-    let damageTypeMultiplier = target.damageMultiplier(attack.damageTypeOverride || w.damageType);
-    return Math.ceil(target.hp / (attack.damage * damageTypeMultiplier * horsebackDamageMult));
-  }
-  
-  function calcStaminaDamage(w: Weapon, numTargets: number, horsebackDamageMult: number): number | undefined {
-    let attack = getAttack(w);
-    if(attack == undefined) return undefined;
-
-    let cleaveMultiplier = cleave(w) ? numTargets : 1;
-    return attack.staminaDamage * cleaveMultiplier * horsebackDamageMult;
-  }
+function attackStats(id: string[], label: string, selection: AttackSelection): Metric[] {
+  const getAttack = (w: Weapon) => typeof selection === "string"
+    ? w.attacks[selection] : w.attacks[selection.swing][selection.strength];
+  const output = (field: "totalDamage" | "hitsToKill" | "totalStaminaDamage"): GenerateMetricValue =>
+    (weapon, target, targetCount, horsebackMultiplier) =>
+      attackMetrics(weapon, selection, target, { targetCount, horsebackMultiplier })?.[field];
 
   return [
-    new Metric(id.concat(["d"]), `Damage - ${label}`, true, calcDamage),
-    new Metric(id.concat(["htk"]), `Hits To Kill - ${label}`, false, calcHitsToKill).mapGenerate(v => v == undefined ? undefined : Math.ceil(v)),
-    new Metric(id.concat(["sd"]), `Stamina Damage - ${label}`, true, (w, _, targets, horsebackMult) => calcStaminaDamage(w, targets, horsebackMult)),
+    new Metric(id.concat("d"), `Damage - ${label}`, true, output("totalDamage")),
+    new Metric(id.concat("htk"), `Hits To Kill - ${label}`, false, output("hitsToKill")),
+    new Metric(id.concat("sd"), `Stamina Damage - ${label}`, true, output("totalStaminaDamage")),
     new Metric(id.concat(["w"]), `Windup - ${label}`, false, (w) => getAttack(w)?.windup),
     new Metric(id.concat(["rp"]), `Riposte - ${label}`, false, (w) => getAttack(w)?.riposte),
     new Metric(id.concat(["rl"]),`Release - ${label}`, true, (w) => getAttack(w)?.release),
@@ -114,10 +68,6 @@ function generateCommonMetricsForAttack(id: string[], label: string, cleave: (w:
     new Metric(id.concat(["c"]), `Combo - ${label}`, false, (w) => getAttack(w)?.combo),
     new Metric(id.concat(["h"]), `Holding - ${label}`, false, (w) => getAttack(w)?.holding),
     new Metric(id.concat(["tls"]), `Turn Limit Strength - ${label}`, false, (w) => getAttack(w)?.turnLimitStrength),
-
-    // These are the same for everything
-    // new Metric(idPrefix + "vtls", `Vertical Turn Limit Strength - ${label}`, Unit.SPEED, false, (w) => getAttack(w).verticalTurnLimitStrength),
-    // new Metric(idPrefix + "rtls", `Reverse Turn Limit Strength - ${label}`, Unit.SPEED, false, (w) => getAttack(w).reverseTurnLimitStrength),
   ];
 }
 
@@ -128,42 +78,28 @@ function generateRangeMetrics(id: string[], label: string, getSwing: (w: Weapon)
   ];
 }
 
-function damageTypeLightCleave(dt: DamageType) {
-  return dt == DamageType.CHOP || dt == DamageType.CUT;
-}
-
-function lightCleaves(dt: DamageType, attack: MeleeAttack | SpecialAttack) {
-  return attack.cleaveOverride || damageTypeLightCleave(dt);
-}
-
 const baseMetrics = [
-  new Metric(["sdn"], "Stamina Damage Negation", true, (w) => w.staminaDamageNegation || 0),
+  new Metric(["sdn"], "Stamina Damage Negation", true, w => w.staminaDamageNegation ?? 0),
 
-  ...generateCommonMetricsForAttack(["s", "l"], "Slash (Light)", w => lightCleaves(w.damageType, w.attacks.slash.light), w => w.attacks.slash.light),
-  ...generateCommonMetricsForAttack(["s", "h"], "Slash (Heavy)", w => w.attacks.slash.heavy.cleaveOverride || true, w => w.attacks.slash.heavy),
+  ...attackStats(["s", "l"], "Slash (Light)", { swing: "slash", strength: "light" }),
+  ...attackStats(["s", "h"], "Slash (Heavy)", { swing: "slash", strength: "heavy" }),
   ...generateRangeMetrics(["s"], "Slash", w => w.attacks.slash),
 
-  ...generateCommonMetricsForAttack(["o", "l"], "Overhead (Light)", w => lightCleaves(w.damageType, w.attacks.overhead.light), w => w.attacks.overhead.light),
-  ...generateCommonMetricsForAttack(["o", "h"], "Overhead (Heavy)", w => w.attacks.overhead.heavy.cleaveOverride || true, w => w.attacks.overhead.heavy),
+  ...attackStats(["o", "l"], "Overhead (Light)", { swing: "overhead", strength: "light" }),
+  ...attackStats(["o", "h"], "Overhead (Heavy)", { swing: "overhead", strength: "heavy" }),
   ...generateRangeMetrics(["o"], "Overhead", w => w.attacks.overhead),
 
-  ...generateCommonMetricsForAttack(["st", "l"], "Stab (Light)", w => w.attacks.stab.light.cleaveOverride || true, w => w.attacks.stab.light),
-  ...generateCommonMetricsForAttack(["st", "h"], "Stab (Heavy)", w => w.attacks.stab.heavy.cleaveOverride || true, w => w.attacks.stab.heavy),
+  ...attackStats(["st", "l"], "Stab (Light)", { swing: "stab", strength: "light" }),
+  ...attackStats(["st", "h"], "Stab (Heavy)", { swing: "stab", strength: "heavy" }),
   ...generateRangeMetrics(["st"], "Stab", w => w.attacks.stab),
 
-  ...generateCommonMetricsForAttack(["sp"], "Special", _ => false, w => w.attacks.special),
-  ...generateCommonMetricsForAttack(["la"], "Leaping Strike", _ => false, w => w.attacks.sprintAttack),
-  ...generateCommonMetricsForAttack(["sc"], "Sprint Charge", _ => false, w => w.attacks.sprintCharge),
-  ...generateCommonMetricsForAttack(["t"], "Throw", _ => false, w => w.attacks.throw),
-]
+  ...attackStats(["sp"], "Special", "special"),
+  ...attackStats(["la"], "Leaping Strike", "sprintAttack"),
+  ...attackStats(["sc"], "Sprint Charge", "sprintCharge"),
+  ...attackStats(["t"], "Throw", "throw"),
+];
 
-// N.B.: We don't use the average attack from the weapon because it doesn't take into account
-//       the idea that some attacks may cleave while others don't. It just assumes that either
-//       all attacks cleave or none do.  This, in conjunection with the number of targets 
-//       setting means that we must re-calculate averages for at least damage related metrics.
-//
-//       We could probably still use the average attack for things like windup, release, and range
-//       but I like being consistent.
+// Average the calculated swings because their cleave rules can differ.
 const averageAttackMetrics = [
   averageMetric(["a", "l", "d"], "Damage - Average (Light)", baseMetrics),
   averageMetric(["a", "l", "htk"], "Hits To Kill - Average (Light)", baseMetrics),
@@ -193,9 +129,28 @@ const averageAttackMetrics = [
   averageMetric(["a", "ar"], "Alt Range - Average", baseMetrics)
 ]
 
+// Offer a field only if at least one catalog weapon can supply it.
+export const abilityLabels = {
+  jab: "Jab",
+  shove: "Shove",
+  sprintShove: "Sprint Shove",
+  horseSpecial: "Horse Special",
+  spearPlant: "Spear Plant",
+  spearCharge: "Spear Charge",
+  headbutt: "Headbutt",
+  fistSpecial: "Fist Special",
+} as const;
+
+const abilityMetrics = (Object.keys(abilityLabels) as (keyof typeof abilityLabels)[]).flatMap(key =>
+  attackStats([key], abilityLabels[key], key).filter(metric =>
+    ALL_WEAPONS.some(w => metric.generate(w, AVERAGE, 1, 1) !== undefined)
+  )
+);
+
 export const METRICS: Metric[] = [
   ...baseMetrics,
   ...averageAttackMetrics,
+  ...abilityMetrics,
 ];
 
 export const METRIC_MAP = new Map<string, Metric>();

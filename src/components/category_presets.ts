@@ -1,4 +1,4 @@
-import { METRICS, Metric } from "../metrics"
+import { abilityLabels, METRICS, Metric } from "../metrics"
 
 let CATEGORY_PRESETS: Map<string, Metric[]> = new Map()
 
@@ -29,9 +29,13 @@ CATEGORY_PRESETS.set("Stab (Light)", buildPreset("stab (light)", {ignore: BASE_A
 CATEGORY_PRESETS.set("Stab (Heavy)", buildPreset("stab (heavy)", {ignore: BASE_ATTACK_IGNORES}).concat(stabRange));
 
 CATEGORY_PRESETS.set("Throw", buildPreset("throw", {ignore: ["combo", "turn limit strength"]}))
-CATEGORY_PRESETS.set("Special", buildPreset("special", {ignore: ["combo", "holding"]}));
+CATEGORY_PRESETS.set("Special", buildPreset("special", {ignore: ["combo", "holding"]}).filter(m => m.id[0] === "sp"));
 CATEGORY_PRESETS.set("Leaping Strike", buildPreset("leaping strike", {ignore: ["holding", "recovery", "riposte"]}));
 CATEGORY_PRESETS.set("Sprint Charge", METRICS.filter(x => x.label.includes("Sprint Charge")).filter(x => x.label.includes("Damage")))
+
+for (const [key, label] of Object.entries(abilityLabels)) {
+  CATEGORY_PRESETS.set(label, METRICS.filter(m => m.id[0] === key));
+}
 
 CATEGORY_PRESETS.set("All Damage", buildPreset("damage", {ignore: ["stamina"]}));
 CATEGORY_PRESETS.set("Light Damage", METRICS.filter(x => x.label.includes("Light")).filter(x => x.label.includes("Damage")).filter(x => !x.label.includes("Stamina")))

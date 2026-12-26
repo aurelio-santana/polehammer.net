@@ -8,10 +8,10 @@ export class Table<A> {
     sortMode: { header: string, ascending: boolean } | undefined
 
     createCell: (header: string, content: A) => HTMLTableCellElement;
-    contentToNumber: (a: A) => number;
+    contentToNumber: (a: A) => number | undefined;
     onChange: () => void;
 
-    constructor(tableElemId: string, contentToNumber: (a: A) => number, createCell: (header: string, content: A) => HTMLTableCellElement, onChange: () => void) {
+    constructor(tableElemId: string, contentToNumber: (a: A) => number | undefined, createCell: (header: string, content: A) => HTMLTableCellElement, onChange: () => void) {
         this.headers = []
         let maybeTableElem = document.querySelector<HTMLTableElement>(tableElemId);
         if (!maybeTableElem) {
@@ -26,6 +26,7 @@ export class Table<A> {
 
     setHeaders(headers: string[]) {
         this.headers = [...headers];
+        if (this.sortMode && !headers.includes(this.sortMode.header)) this.clearSort();
     }
 
     sort(header: string, ascending: boolean) {
@@ -39,7 +40,7 @@ export class Table<A> {
     draw(rows: RowContent<A>[][]) {
         this.tableElem.innerHTML = "";
 
-        const longestHeaderLength = Math.max(...this.headers.map(h => h.length));
+        const longestHeaderLength = Math.max(0, ...this.headers.map(h => h.length));
         const lastHeaderLength = (this.headers[this.headers.length - 1] || '').length;
 
         this.tableElem.style.marginTop = `${longestHeaderLength * 0.35}rem`;
@@ -106,15 +107,17 @@ export class Table<A> {
             let sortHeader = this.sortMode.header;
             let sortAscending = this.sortMode.ascending;
             let headerIndex = this.headers.indexOf(sortHeader) + 1;
-            rows.sort((a, b) => {
+            rows = [...rows].sort((a, b) => {
                 let aVal = a[headerIndex];
                 let bVal = b[headerIndex];
                 if (typeof aVal === "string" && typeof bVal === "string") {
                     return aVal.localeCompare(bVal) * (sortAscending ? 1 : -1);
                 } else {
-                    let a = this.contentToNumber(aVal as A);
-                    let b = this.contentToNumber(bVal as A);
-                    return (a - b) * (sortAscending ? 1 : -1);
+                    const left = this.contentToNumber(aVal as A);
+                    const right = this.contentToNumber(bVal as A);
+                    if (left === undefined) return right === undefined ? 0 : 1;
+                    if (right === undefined) return -1;
+                    return (left - right) * (sortAscending ? 1 : -1);
                 }
             });
         }

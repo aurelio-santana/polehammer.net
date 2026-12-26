@@ -1,13 +1,16 @@
 import { ALL_WEAPONS } from "chivalry2-weapons";
 import Cookies from "js-cookie";
 
-let colorBlindModeElem = document.querySelector<HTMLInputElement>("#colorBlindMode")!;
-var colorBlindMode = Cookies.get("colorBlindMode") == "true";
-colorBlindModeElem.checked = colorBlindMode;
+let colorBlindMode = false;
 
-colorBlindModeElem.onchange = () => {
-  Cookies.set("colorBlindMode", colorBlindModeElem.checked.toString());
-  colorBlindMode = colorBlindModeElem.checked;
+export function initColorBlindMode() {
+  const input = document.querySelector<HTMLInputElement>("#colorBlindMode")!;
+  colorBlindMode = Cookies.get("colorBlindMode") === "true";
+  input.checked = colorBlindMode;
+  input.onchange = () => {
+    Cookies.set("colorBlindMode", input.checked.toString());
+    colorBlindMode = input.checked;
+  };
 }
 
 
@@ -32,15 +35,16 @@ export function weaponColor(weaponName: string, opacity: number): string {
   }deg, ${SATURATION}, ${LIGHTNESS}, ${opacity})`;
 }
 
-export function metricColor(value: number | undefined, range: {min: number; max: number}, invert: boolean): string {
-  if(value == -1 || value == 0 || value == undefined)
+export function metricColor(value: number | undefined, range: {min: number; max: number} | undefined, invert: boolean): string {
+  if(value === undefined || !range)
     return `hsl(300, ${SATURATION}, ${LIGHTNESS}, ${0.5})`;
 
   if(range.min == range.max)
     return `hsl(200, ${SATURATION}, ${LIGHTNESS}, ${0.5})`;
 
   if(colorBlindMode) {
-    var relativeDistance = (value - range.min) / (range.max - range.min);
+    const fraction = (value - range.min) / (range.max - range.min);
+    const relativeDistance = invert ? 1 - fraction : fraction;
 
     if(relativeDistance > 0.5) {
       const weight = (relativeDistance - 0.5) * 2;
